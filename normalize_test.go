@@ -23,3 +23,19 @@ func TestFuzzyKeyFromNameKey(t *testing.T) {
 		})
 	}
 }
+
+func TestCompactKey(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{"Don't Breathe", "dontbreathe"},
+		{"The Amazing Spider-Man", "theamazingspiderman"},
+		{"Gunfight at the O.K. Corral", "gunfightattheokcorral"},
+		{"C.L.E.A.N.", "c l e a n"},
+		{"...", ""},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			if got := compactKey(fuzzyKey(tc.raw)); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

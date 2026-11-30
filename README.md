@@ -130,7 +130,7 @@ stored as optional provenance (`size_bytes`); its absence means the size is unkn
 - Do not open this changing database with SQLite `immutable=1`.
 - Read-only container deployments must mount the catalog directory with the
   required WAL/SHM files available. Validate the actual mount/checkpoint setup.
-- Readers and refreshes require **schema v2**. Other schemas and foreign or
+- Readers and refreshes require **schema v3**. Other schemas and foreign or
   unversioned databases are rejected with `ErrSchema`, never overwritten. To
   rebuild an incompatible catalog, use a new path and explicitly point consumers
   to it.

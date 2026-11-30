@@ -16,7 +16,8 @@ func nameKey(s string) string {
 	return norm.NFC.String(cases.Fold().String(strings.Join(strings.Fields(s), " ")))
 }
 
-// Lossy keys are used only for candidate suggestions, never for Resolve.
+// Lossy keys are used for candidate suggestions, and by Resolve only as a
+// year-constrained fallback.
 func fuzzyKey(s string) string {
 	return fuzzyKeyFromNameKey(nameKey(s))
 }
@@ -34,6 +35,18 @@ func fuzzyKeyFromNameKey(key string) string {
 		}
 	}
 	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+// compactKey also drops the spaces left by folding, so "Don't" and "Dont" or
+// "Spider-Man" and "Spiderman" share a key. Names made only of single letters
+// keep their spaces, so that "C.L.E.A.N." does not become the word "clean".
+func compactKey(folded string) string {
+	for _, word := range strings.Fields(folded) {
+		if utf8.RuneCountInString(word) > 1 {
+			return strings.ReplaceAll(folded, " ", "")
+		}
+	}
+	return folded
 }
 
 func grams(s string) []string {

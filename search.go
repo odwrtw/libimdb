@@ -139,13 +139,15 @@ func (v *View) Candidates(ctx context.Context, q Query, opts SearchOptions) (Sea
 }
 
 func exactCandidatesQuery(q Query, key, folded string, budget int) candidateQuery {
+	filter, filters := titleFilter(q)
+	args := append([]any{key, budget + 1}, filters...)
 	return candidateQuery{
 		query: `WITH seeds AS MATERIALIZED (
 			SELECT DISTINCT imdb_id FROM names WHERE name_key=? ORDER BY imdb_id LIMIT ?
-		) SELECT t.imdb_id,t.kind,t.year,t.adult,t.votes,?,?,1,
+		) SELECT coalesce(` + filter + `,0),t.imdb_id,t.kind,t.year,t.adult,t.votes,?,?,1,
 		EXISTS(SELECT 1 FROM names n WHERE n.imdb_id=t.imdb_id AND n.name_key=? AND n.title=?)
 		FROM seeds JOIN titles t ON t.imdb_id=seeds.imdb_id ORDER BY t.imdb_id`,
-		args: []any{key, budget + 1, folded, utf8.RuneCountInString(folded), key, q.Title},
+		args: append(args, folded, utf8.RuneCountInString(folded), key, q.Title),
 	}
 }
 
@@ -174,9 +176,11 @@ func gramCandidatesQuery(q Query, key, folded, gram string, budget int, typo boo
 }
 
 func compactCandidatesQuery(q Query, key, folded, seeds string, args []any, order string) candidateQuery {
+	filter, filters := titleFilter(q)
+	args = append(args, filters...)
 	return candidateQuery{
 		query: "WITH seeds AS MATERIALIZED (" + seeds + `)
-		SELECT s.imdb_id,t.kind,t.year,t.adult,t.votes,s.fuzzy_key,s.rune_length,
+		SELECT coalesce(` + filter + `,0),s.imdb_id,t.kind,t.year,t.adult,t.votes,s.fuzzy_key,s.rune_length,
 		CASE WHEN s.fuzzy_key=? THEN EXISTS(SELECT 1 FROM names n WHERE n.imdb_id=s.imdb_id AND n.fuzzy_key=s.fuzzy_key AND n.name_key=?) ELSE 0 END,
 		CASE WHEN s.fuzzy_key=? THEN EXISTS(SELECT 1 FROM names n WHERE n.imdb_id=s.imdb_id AND n.fuzzy_key=s.fuzzy_key AND n.name_key=? AND n.title=?) ELSE 0 END
 		FROM seeds JOIN search_names s ON s.id=seeds.id JOIN titles t ON t.imdb_id=s.imdb_id ORDER BY ` + order,
@@ -203,12 +207,12 @@ func candidateStage(ctx context.Context, tx *sql.Tx, q Query, key, folded string
 		count++ // Includes entries rejected by year/adult/substring/typo filters.
 		var n candidate
 		var length int
-		var normalized, exact bool
+		var eligible, normalized, exact bool
 		t := &n.match.Title
-		if err := rows.Scan(&t.ID, &t.Kind, &t.StartYear, &t.Adult, &t.Votes, &n.folded, &length, &normalized, &exact); err != nil {
+		if err := rows.Scan(&eligible, &t.ID, &t.Kind, &t.StartYear, &t.Adult, &t.Votes, &n.folded, &length, &normalized, &exact); err != nil {
 			return nil, count, false, err
 		}
-		if (q.Kind != "" && q.Kind != t.Kind) || (q.StartYear != 0 && (t.StartYear == nil || *t.StartYear != q.StartYear)) || (q.ExcludeAdult && t.Adult != nil && *t.Adult) {
+		if !eligible {
 			continue
 		}
 		direct := normalized || strings.HasPrefix(n.folded, folded) || (queryLength >= 3 && strings.Contains(n.folded, folded))
