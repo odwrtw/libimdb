@@ -200,6 +200,34 @@ func resolveIDsQuery(q Query) (string, []any) {
 	return "SELECT DISTINCT n.imdb_id FROM names n JOIN titles t ON t.imdb_id=n.imdb_id WHERE n.name_key=?" + where + " ORDER BY n.imdb_id LIMIT ?", append(append([]any{nameKey(q.Title)}, filters...), ambiguityLimit+1)
 }
 
+// search_names holds each folded name once per title, so no DISTINCT is needed.
+func foldedIDsQuery(q Query) (string, []any) {
+	where, filters := queryFilters(q)
+	return "SELECT s.imdb_id FROM search_names s JOIN titles t ON t.imdb_id=s.imdb_id WHERE s.fuzzy_key=?" + where + " ORDER BY s.imdb_id LIMIT ?", append(append([]any{fuzzyKey(q.Title)}, filters...), ambiguityLimit+1)
+}
+
+func (v *View) resolveIDs(ctx context.Context, query string, args []any) ([]string, error) {
+	rows, err := v.tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, ambiguityLimit+1)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	err = rows.Err()
+	closeErr := rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	return ids, closeErr
+}
+
 type namedTitle struct {
 	match  Candidate
 	key    string
@@ -239,28 +267,20 @@ func (v *View) Resolve(ctx context.Context, q Query) (Resolution, error) {
 	if err := validateQuery(q); err != nil {
 		return Resolution{}, err
 	}
-	key := nameKey(q.Title)
+	method, column, key := Normalized, "n.name_key", nameKey(q.Title)
 	query, args := resolveIDsQuery(q)
-	rows, err := v.tx.QueryContext(ctx, query, args...)
+	ids, err := v.resolveIDs(ctx, query, args)
 	if err != nil {
 		return Resolution{}, err
 	}
-	ids := make([]string, 0, ambiguityLimit+1)
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			_ = rows.Close()
+	// Release names drop accents and punctuation. Accept such a lossy match
+	// only when the year narrows it down and no safe name matched at all.
+	if folded := fuzzyKey(q.Title); len(ids) == 0 && q.StartYear != 0 && folded != "" {
+		method, column, key = Folded, "n.fuzzy_key", folded
+		query, args := foldedIDsQuery(q)
+		if ids, err = v.resolveIDs(ctx, query, args); err != nil {
 			return Resolution{}, err
 		}
-		ids = append(ids, id)
-	}
-	err = rows.Err()
-	closeErr := rows.Close()
-	if err != nil {
-		return Resolution{}, err
-	}
-	if closeErr != nil {
-		return Resolution{}, closeErr
 	}
 	if len(ids) == 0 {
 		return Resolution{}, ErrNotFound
@@ -276,13 +296,12 @@ func (v *View) Resolve(ctx context.Context, q Query) (Resolution, error) {
 		}
 		return Resolution{}, conflicts
 	}
-	row := v.tx.QueryRowContext(ctx, "SELECT "+namedColumns+" FROM names n JOIN titles t ON t.imdb_id=n.imdb_id WHERE n.name_key=? AND t.imdb_id=? ORDER BY CASE WHEN n.title=? THEN 0 ELSE 1 END, CASE n.source WHEN 'primary' THEN 0 WHEN 'original' THEN 1 ELSE 2 END,n.id LIMIT 1", key, ids[0], q.Title)
+	row := v.tx.QueryRowContext(ctx, "SELECT "+namedColumns+" FROM names n JOIN titles t ON t.imdb_id=n.imdb_id WHERE "+column+"=? AND t.imdb_id=? ORDER BY CASE WHEN n.title=? THEN 0 ELSE 1 END, CASE n.source WHEN 'primary' THEN 0 WHEN 'original' THEN 1 ELSE 2 END,n.id LIMIT 1", key, ids[0], q.Title)
 	result, err := scanNamedTitle(row)
 	if err != nil {
 		return Resolution{}, err
 	}
-	method := Normalized
-	if result.match.Name.Title == q.Title {
+	if method == Normalized && result.match.Name.Title == q.Title {
 		method = Exact
 	}
 	return Resolution{Title: result.match.Title, Name: result.match.Name, Method: method, Generation: v.info.Generation}, nil

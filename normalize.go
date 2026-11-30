@@ -16,7 +16,8 @@ func nameKey(s string) string {
 	return norm.NFC.String(cases.Fold().String(strings.Join(strings.Fields(s), " ")))
 }
 
-// Lossy keys are used only for candidate suggestions, never for Resolve.
+// Lossy keys are used for candidate suggestions, and by Resolve only as a
+// year-constrained fallback.
 func fuzzyKey(s string) string {
 	return fuzzyKeyFromNameKey(nameKey(s))
 }

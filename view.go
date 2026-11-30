@@ -102,7 +102,9 @@ func (c *Catalog) Names(ctx context.Context, id string) ([]Name, error) {
 }
 
 // Resolve accepts only a unique identity after Unicode NFC, case and whitespace
-// normalization. It never uses fuzzy or popularity ranking. All matching names
+// normalization. When no name matches that way and StartYear is set, it falls
+// back to a unique accent- and punctuation-insensitive match, with method
+// Folded. It never uses fuzzy or popularity ranking. All matching names
 // participate in ambiguity detection, even when a primary name is an exact
 // spelling match. StartYear never falls back to another or unknown year.
 // No match returns ErrNotFound; multiple identities return *AmbiguousError,

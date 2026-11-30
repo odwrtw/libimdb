@@ -167,6 +167,12 @@ func TestResolve(t *testing.T) {
 		{"same year", Query{Title: "Dark", Kind: Movie, StartYear: 2015}, "", "", ErrAmbiguous},
 		{"year constraint", Query{Title: "The Matrix", StartYear: 2000}, "", "", ErrNotFound},
 		{"null year constraint", Query{Title: "Unknown Year", StartYear: 2000}, "", "", ErrNotFound},
+		{"folded", Query{Title: "Le.Fabuleux.Destin.d.Amelie.Poulain", Kind: Movie, StartYear: 2001}, "tt5", Folded, nil},
+		{"folded without year", Query{Title: "Le Fabuleux Destin d Amelie Poulain"}, "", "", ErrNotFound},
+		{"folded wrong year", Query{Title: "Le Fabuleux Destin d Amelie Poulain", StartYear: 2002}, "", "", ErrNotFound},
+		{"folded wrong kind", Query{Title: "Le Fabuleux Destin d Amelie Poulain", Kind: Show, StartYear: 2001}, "", "", ErrNotFound},
+		{"folded same year", Query{Title: "Dark!", Kind: Movie, StartYear: 2015}, "", "", ErrAmbiguous},
+		{"folded empty", Query{Title: "...", StartYear: 2001}, "", "", ErrNotFound},
 		{"typo", Query{Title: "The Matrx"}, "", "", ErrNotFound},
 		{"prefix", Query{Title: "The Mat"}, "", "", ErrNotFound},
 		{"adult excluded", Query{Title: "Adult Film", ExcludeAdult: true}, "", "", ErrNotFound},
@@ -555,28 +561,39 @@ func TestSQLInjectionAndLimits(t *testing.T) {
 
 func TestResolveUsesNameIndex(t *testing.T) {
 	_, c, _ := newCatalog(t)
-	query, args := resolveIDsQuery(Query{Title: "Dune", Kind: Movie, StartYear: 2021, ExcludeAdult: true})
-	rows, err := c.db.Query("EXPLAIN QUERY PLAN "+query, args...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = rows.Close() }()
-	indexed := false
-	for rows.Next() {
-		var id, parent, unused int
-		var detail string
-		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
-			t.Fatal(err)
-		}
-		indexed = indexed || strings.Contains(detail, "names_by_key")
-		if strings.Contains(detail, "DISTINCT") || strings.Contains(detail, "SCAN n") {
-			t.Fatalf("resolver should stream the covering name index: %s", detail)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	if !indexed {
-		t.Fatal("name lookup not indexed")
+	q := Query{Title: "Dune", Kind: Movie, StartYear: 2021, ExcludeAdult: true}
+	for _, tc := range []struct {
+		name, index, scan string
+		build             func(Query) (string, []any)
+	}{
+		{"name key", "names_by_key", "SCAN n", resolveIDsQuery},
+		{"folded key", "search_by", "SCAN s", foldedIDsQuery},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			query, args := tc.build(q)
+			rows, err := c.db.Query("EXPLAIN QUERY PLAN "+query, args...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = rows.Close() }()
+			indexed := false
+			for rows.Next() {
+				var id, parent, unused int
+				var detail string
+				if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+					t.Fatal(err)
+				}
+				indexed = indexed || strings.Contains(detail, tc.index)
+				if strings.Contains(detail, "DISTINCT") || strings.Contains(detail, tc.scan) {
+					t.Fatalf("resolver should stream the covering name index: %s", detail)
+				}
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+			if !indexed {
+				t.Fatal("name lookup not indexed")
+			}
+		})
 	}
 }
