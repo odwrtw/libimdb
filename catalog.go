@@ -176,28 +176,30 @@ func (v *View) Names(ctx context.Context, id string) ([]Name, error) {
 	return result, nil
 }
 
-func queryFilters(q Query) (string, []any) {
-	var where string
+// titleFilter is shared by resolution WHERE clauses and candidate stages,
+// which select it after their bounded seed scan so rejected rows still count.
+func titleFilter(q Query) (string, []any) {
+	expr := "1"
 	var args []any
 	if q.Kind != "" {
-		where += " AND t.kind=?"
+		expr += " AND t.kind=?"
 		args = append(args, q.Kind)
 	}
 	if q.StartYear != 0 {
-		where += " AND t.year=?"
+		expr += " AND t.year=?"
 		args = append(args, q.StartYear)
 	}
 	if q.ExcludeAdult {
-		where += " AND coalesce(t.adult,0)=0"
+		expr += " AND coalesce(t.adult,0)=0"
 	}
-	return where, args
+	return expr, args
 }
 
 const ambiguityLimit = 20
 
 func resolveIDsQuery(q Query) (string, []any) {
-	where, filters := queryFilters(q)
-	return "SELECT DISTINCT n.imdb_id FROM names n JOIN titles t ON t.imdb_id=n.imdb_id WHERE n.name_key=?" + where + " ORDER BY n.imdb_id LIMIT ?", append(append([]any{nameKey(q.Title)}, filters...), ambiguityLimit+1)
+	filter, filters := titleFilter(q)
+	return "SELECT DISTINCT n.imdb_id FROM names n JOIN titles t ON t.imdb_id=n.imdb_id WHERE n.name_key=? AND " + filter + " ORDER BY n.imdb_id LIMIT ?", append(append([]any{nameKey(q.Title)}, filters...), ambiguityLimit+1)
 }
 
 // search_names holds each folded name once per title, so no DISTINCT is needed.
@@ -211,8 +213,8 @@ func compactIDsQuery(q Query) (string, []any) {
 }
 
 func searchIDsQuery(q Query, sel, column, key string) (string, []any) {
-	where, filters := queryFilters(q)
-	return sel + " FROM search_names s JOIN titles t ON t.imdb_id=s.imdb_id WHERE " + column + "=?" + where + " ORDER BY s.imdb_id LIMIT ?", append(append([]any{key}, filters...), ambiguityLimit+1)
+	filter, filters := titleFilter(q)
+	return sel + " FROM search_names s JOIN titles t ON t.imdb_id=s.imdb_id WHERE " + column + "=? AND " + filter + " ORDER BY s.imdb_id LIMIT ?", append(append([]any{key}, filters...), ambiguityLimit+1)
 }
 
 func (v *View) resolveIDs(ctx context.Context, query string, args []any) ([]string, error) {

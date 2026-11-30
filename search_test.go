@@ -208,6 +208,17 @@ func TestCandidateFiltersAndCancellation(t *testing.T) {
 		{Query{Title: "unknown", Kind: Show, StartYear: 2000}, 0},
 		{Query{Title: "Dune"}, 3},
 		{Query{Title: "Dune", Kind: Show}, 1},
+		// Exact stage: NULL adult passes ExcludeAdult, NULL year fails StartYear.
+		{Query{Title: "Unknown Year", ExcludeAdult: true}, 1},
+		{Query{Title: "Unknown Year", StartYear: 2000}, 0},
+		{Query{Title: "Dune", StartYear: 2021}, 1},
+		{Query{Title: "Adult Film", ExcludeAdult: true}, 0},
+		// Typo stage.
+		{Query{Title: "Unknwn Year", Kind: Show}, 1},
+		{Query{Title: "Unknwn Year", Kind: Movie}, 0},
+		{Query{Title: "Unknwn Year", StartYear: 2000}, 0},
+		{Query{Title: "Adlt Film", ExcludeAdult: true}, 0},
+		{Query{Title: "Adlt Film"}, 1},
 	} {
 		got, err := c.Candidates(context.Background(), tc.q, SearchOptions{})
 		if err != nil || len(got.Matches) != tc.want {
