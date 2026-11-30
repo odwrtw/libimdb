@@ -37,6 +37,18 @@ func fuzzyKeyFromNameKey(key string) string {
 	return strings.Join(strings.Fields(b.String()), " ")
 }
 
+// compactKey also drops the spaces left by folding, so "Don't" and "Dont" or
+// "Spider-Man" and "Spiderman" share a key. Names made only of single letters
+// keep their spaces, so that "C.L.E.A.N." does not become the word "clean".
+func compactKey(folded string) string {
+	for _, word := range strings.Fields(folded) {
+		if utf8.RuneCountInString(word) > 1 {
+			return strings.ReplaceAll(folded, " ", "")
+		}
+	}
+	return folded
+}
+
 func grams(s string) []string {
 	runes := []rune(s)
 	seen := make(map[string]bool)

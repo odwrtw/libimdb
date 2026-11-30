@@ -173,6 +173,9 @@ func TestResolve(t *testing.T) {
 		{"folded wrong kind", Query{Title: "Le Fabuleux Destin d Amelie Poulain", Kind: Show, StartYear: 2001}, "", "", ErrNotFound},
 		{"folded same year", Query{Title: "Dark!", Kind: Movie, StartYear: 2015}, "", "", ErrAmbiguous},
 		{"folded empty", Query{Title: "...", StartYear: 2001}, "", "", ErrNotFound},
+		{"compact", Query{Title: "Le Fabuleux Destin dAmelie Poulain", Kind: Movie, StartYear: 2001}, "tt5", Compact, nil},
+		{"compact without year", Query{Title: "Le Fabuleux Destin dAmelie Poulain"}, "", "", ErrNotFound},
+		{"compact same year", Query{Title: "D ark", Kind: Movie, StartYear: 2015}, "", "", ErrAmbiguous},
 		{"typo", Query{Title: "The Matrx"}, "", "", ErrNotFound},
 		{"prefix", Query{Title: "The Mat"}, "", "", ErrNotFound},
 		{"adult excluded", Query{Title: "Adult Film", ExcludeAdult: true}, "", "", ErrNotFound},
@@ -230,6 +233,25 @@ func TestCandidates(t *testing.T) {
 	got, err = c.Candidates(context.Background(), Query{Title: "The Matrx", StartYear: 2000}, SearchOptions{})
 	if err != nil || len(got.Matches) != 0 {
 		t.Fatalf("year: %+v %v", got, err)
+	}
+}
+
+func TestResolveCompactMatchedName(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "catalog.sqlite")
+	data := fixtures()
+	data[Basics] += "tt13\tmovie\tD.A.R.K.S.I.D.E.\tD.A.R.K.S.I.D.E.\t0\t2010\t\\N\t90\tDrama\n"
+	data[Aliases] += "tt13\t1\tDark Side\tUS\ten\t\\N\t\\N\t0\n"
+	if _, err := Update(context.Background(), path, UpdateOptions{Source: fixtureSource(t, data)}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	r, err := c.Resolve(context.Background(), Query{Title: "Darkside", StartYear: 2010})
+	if err != nil || r.Title.ID != "tt13" || r.Method != Compact || r.Name.Title != "Dark Side" {
+		t.Fatalf("%+v %v", r, err)
 	}
 }
 
@@ -568,6 +590,7 @@ func TestResolveUsesNameIndex(t *testing.T) {
 	}{
 		{"name key", "names_by_key", "SCAN n", resolveIDsQuery},
 		{"folded key", "search_by", "SCAN s", foldedIDsQuery},
+		{"compact key", "search_by_compact", "SCAN s", compactIDsQuery},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			query, args := tc.build(q)

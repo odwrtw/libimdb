@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	schemaVersion = 2
+	schemaVersion = 3
 	applicationID = 0x494d4442
 )
 
@@ -50,6 +50,7 @@ CREATE TABLE search_names (
 	imdb_id TEXT NOT NULL REFERENCES titles(imdb_id),
 	kind TEXT NOT NULL CHECK(kind IN ('movie','show')),
 	fuzzy_key TEXT NOT NULL,
+	compact_key TEXT NOT NULL,
 	rune_length INTEGER NOT NULL,
 	UNIQUE(imdb_id,fuzzy_key)
 );
@@ -88,6 +89,7 @@ CREATE INDEX names_by_key ON names(name_key,imdb_id);
 CREATE INDEX names_by_title ON names(imdb_id,fuzzy_key);
 CREATE INDEX search_by_prefix ON search_names(fuzzy_key,id);
 CREATE INDEX search_by_kind_prefix ON search_names(kind,fuzzy_key,id);
+CREATE INDEX search_by_compact ON search_names(compact_key,imdb_id);
 INSERT INTO gram_counts SELECT gram,kind,count(*) FROM search_grams GROUP BY gram,kind;
 `
 

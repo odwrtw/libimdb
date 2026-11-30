@@ -118,14 +118,15 @@ const (
 	Prefix     MatchMethod = "prefix"
 	Substring  MatchMethod = "substring"
 	Fuzzy      MatchMethod = "fuzzy"
-	// Folded is an accent- and punctuation-insensitive Resolve match.
-	// Candidates report the same equivalence as Fuzzy.
-	Folded MatchMethod = "folded"
+	// Folded is an accent- and punctuation-insensitive Resolve match, and
+	// Compact one that also ignores spaces. Candidates report both as Fuzzy.
+	Folded  MatchMethod = "folded"
+	Compact MatchMethod = "compact"
 )
 
 // Resolution is a unique identity accepted by Resolve. Method is Exact,
-// Normalized or Folded; Name is the matching name. Generation identifies its
-// snapshot.
+// Normalized, Folded or Compact; Name is the matching name. Generation
+// identifies its snapshot.
 type Resolution struct {
 	Title      Title       `json:"title"`
 	Name       Name        `json:"matched_name"`

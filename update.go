@@ -265,7 +265,7 @@ func newDatasetWriter(ctx context.Context, tx *sql.Tx) (*datasetWriter, error) {
 	}{
 		{&w.title, "INSERT INTO titles(imdb_id,kind,title_type,primary_title,original_title,year,end_year,runtime,adult,genres) VALUES(?,?,?,?,?,?,?,?,?,?)"},
 		{&w.name, "INSERT INTO names(imdb_id,title,name_key,fuzzy_key,source,region,language,types,attributes,is_original) VALUES(?,?,?,?,?,?,?,?,?,?)"},
-		{&w.searchName, "INSERT INTO search_names(imdb_id,kind,fuzzy_key,rune_length) SELECT imdb_id,kind,?,? FROM titles WHERE imdb_id=? ON CONFLICT(imdb_id,fuzzy_key) DO NOTHING RETURNING id,kind"},
+		{&w.searchName, "INSERT INTO search_names(imdb_id,kind,fuzzy_key,compact_key,rune_length) SELECT imdb_id,kind,?,?,? FROM titles WHERE imdb_id=? ON CONFLICT(imdb_id,fuzzy_key) DO NOTHING RETURNING id,kind"},
 		{&w.gram, "INSERT INTO temp.pending_grams(gram,kind,search_id) SELECT value,?,? FROM json_each(?)"},
 		{&w.rating, "UPDATE titles SET rating=?,votes=? WHERE imdb_id=? AND rating IS NULL"},
 		{&w.exists, "SELECT EXISTS(SELECT 1 FROM titles WHERE imdb_id=?)"},
@@ -305,7 +305,7 @@ func (w *datasetWriter) addName(ctx context.Context, id, key string, n Name) err
 	w.counts.Names++
 	var searchID int64
 	var kind Kind
-	err = w.searchName.QueryRowContext(ctx, folded, utf8.RuneCountInString(folded), id).Scan(&searchID, &kind)
+	err = w.searchName.QueryRowContext(ctx, folded, compactKey(folded), utf8.RuneCountInString(folded), id).Scan(&searchID, &kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // Another raw name already indexed this title/folded-name pair.
 	}
